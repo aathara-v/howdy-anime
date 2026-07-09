@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getThumbnailStream } from '@/lib/drive';
+import { toWebStream } from '@/lib/stream';
+
+export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/drive/thumbnail/[id]
@@ -21,32 +24,7 @@ export async function GET(
 
     const { stream, contentType } = result;
 
-    // Convert the Node.js stream to a Web ReadableStream
-    const webStream = new ReadableStream({
-      start(controller) {
-        const nodeStream = stream as NodeJS.ReadableStream & {
-          on: (
-            event: string,
-            handler: (...args: unknown[]) => void
-          ) => void;
-        };
-
-        nodeStream.on('data', (chunk: Buffer) => {
-          controller.enqueue(new Uint8Array(chunk));
-        });
-
-        nodeStream.on('end', () => {
-          controller.close();
-        });
-
-        nodeStream.on('error', (err: Error) => {
-          console.error('Thumbnail stream error:', err);
-          controller.error(err);
-        });
-      },
-    });
-
-    return new Response(webStream, {
+    return new Response(toWebStream(stream), {
       status: 200,
       headers: {
         'Content-Type': contentType,
