@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFileDetails } from '@/lib/drive';
 
+export const dynamic = 'force-dynamic';
+
 /**
  * GET /api/drive/file/[id]
  *

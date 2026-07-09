@@ -1,5 +1,8 @@
 import { NextRequest } from 'next/server';
 import { getVideoStream } from '@/lib/drive';
+import { toWebStream } from '@/lib/stream';
+
+export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/drive/stream/[id]
@@ -24,94 +27,36 @@ export async function GET(
   try {
     const range = request.headers.get('range');
 
-    const { stream, totalSize, contentType } = await getVideoStream(
+    const {
+      stream,
+      totalSize,
+      contentType,
+      status,
+      contentLength,
+      contentRange,
+    } = await getVideoStream(
       params.id,
       range
     );
-
-    // --- Range request: return partial content ---
-    if (range) {
-      // Parse the Range header: "bytes=START-END"
-      const parts = range.replace(/bytes=/, '').split('-');
-      const start = parseInt(parts[0], 10);
-      // If end is not specified, send up to 1MB at a time (or to the end)
-      const CHUNK_SIZE = 1024 * 1024; // 1 MB
-      const end = parts[1]
-        ? parseInt(parts[1], 10)
-        : Math.min(start + CHUNK_SIZE - 1, totalSize - 1);
-
-      const contentLength = end - start + 1;
-
-      // Build a Web ReadableStream from the Node.js stream
-      const webStream = new ReadableStream({
-        start(controller) {
-          const nodeStream = stream as NodeJS.ReadableStream & {
-            on: (
-              event: string,
-              handler: (...args: unknown[]) => void
-            ) => void;
-          };
-
-          nodeStream.on('data', (chunk: Buffer) => {
-            controller.enqueue(new Uint8Array(chunk));
-          });
-
-          nodeStream.on('end', () => {
-            controller.close();
-          });
-
-          nodeStream.on('error', (err: Error) => {
-            console.error('Stream error:', err);
-            controller.error(err);
-          });
-        },
-      });
-
-      return new Response(webStream, {
-        status: 206,
-        headers: {
-          'Content-Range': `bytes ${start}-${end}/${totalSize}`,
-          'Accept-Ranges': 'bytes',
-          'Content-Length': String(contentLength),
-          'Content-Type': contentType,
-          'Cache-Control': 'public, max-age=3600',
-        },
-      });
-    }
-
-    // --- No Range header: stream the entire file ---
-    const webStream = new ReadableStream({
-      start(controller) {
-        const nodeStream = stream as NodeJS.ReadableStream & {
-          on: (
-            event: string,
-            handler: (...args: unknown[]) => void
-          ) => void;
-        };
-
-        nodeStream.on('data', (chunk: Buffer) => {
-          controller.enqueue(new Uint8Array(chunk));
-        });
-
-        nodeStream.on('end', () => {
-          controller.close();
-        });
-
-        nodeStream.on('error', (err: Error) => {
-          console.error('Stream error:', err);
-          controller.error(err);
-        });
-      },
+    const headers = new Headers({
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=3600',
     });
 
-    return new Response(webStream, {
-      status: 200,
-      headers: {
-        'Content-Length': String(totalSize),
-        'Content-Type': contentType,
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': 'public, max-age=3600',
-      },
+    if (contentLength) {
+      headers.set('Content-Length', contentLength);
+    } else if (!range) {
+      headers.set('Content-Length', String(totalSize));
+    }
+
+    if (contentRange) {
+      headers.set('Content-Range', contentRange);
+    }
+
+    return new Response(toWebStream(stream), {
+      status,
+      headers,
     });
   } catch (error: unknown) {
     const message =

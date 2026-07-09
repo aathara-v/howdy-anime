@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listFolderContents, searchFiles } from '@/lib/drive';
 
+export const dynamic = 'force-dynamic';
+
 /**
  * GET /api/drive/files?folderId=xxx&query=xxx
  *
